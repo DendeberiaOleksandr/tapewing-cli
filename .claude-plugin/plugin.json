@@ -1,0 +1,9 @@
+{
+  "name": "tapewing",
+  "version": "0.3.0",
+  "description": "Publish and schedule short videos to YouTube Shorts, Instagram Reels and TikTok with Tapewing.",
+  "author": { "name": "Tapewing", "url": "https://tapewing.com" },
+  "homepage": "https://tapewing.com/cli",
+  "repository": "https://github.com/DendeberiaOleksandr/tapewing-cli",
+  "license": "MIT"
+}

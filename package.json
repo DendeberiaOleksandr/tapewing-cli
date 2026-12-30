@@ -1,0 +1,17 @@
+{
+  "name": "tapewing",
+  "version": "0.3.0",
+  "description": "Publish short videos to YouTube Shorts, Instagram Reels and TikTok from a terminal, a script or an AI agent",
+  "keywords": ["youtube-shorts", "instagram-reels", "tiktok", "video", "publish", "schedule", "social-media", "cli", "ai-agent", "claude-code"],
+  "homepage": "https://tapewing.com/cli",
+  "bugs": { "url": "https://github.com/DendeberiaOleksandr/tapewing-cli/issues" },
+  "repository": { "type": "git", "url": "git+https://github.com/DendeberiaOleksandr/tapewing-cli.git" },
+  "license": "MIT",
+  "author": "Oleksandr Dendeberia (https://tapewing.com)",
+  "type": "module",
+  "bin": { "tapewing": "bin/tapewing" },
+  "files": ["bin", "src", "skills", ".claude-plugin"],
+  "engines": { "node": ">=22" },
+  "publishConfig": { "access": "public" },
+  "scripts": { "test": "node --test", "prepublishOnly": "node --test" }
+}

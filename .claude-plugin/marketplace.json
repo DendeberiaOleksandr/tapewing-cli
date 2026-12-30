@@ -1,0 +1,12 @@
+{
+  "name": "tapewing",
+  "description": "Publish and schedule short videos with Tapewing.",
+  "owner": { "name": "Tapewing", "url": "https://tapewing.com" },
+  "plugins": [
+    {
+      "name": "tapewing",
+      "source": "./",
+      "description": "Publish and schedule short videos to YouTube Shorts, Instagram Reels and TikTok with Tapewing."
+    }
+  ]
+}
