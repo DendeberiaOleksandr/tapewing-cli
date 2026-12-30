@@ -104,7 +104,8 @@ test("signing in shows the code, opens the page and keeps the key to itself", as
   assert.match(r.text, /Signed in to Coffee Lab/);
   assert.doesNotMatch(r.text, /tapewing_sk_|device-secret/);
   assert.deepEqual(state.opened, [`${url}/cli/BCDF-GHJK`]);
-  assert.equal((await stat(saved())).mode & 0o777, 0o600);
+  // Windows has no such modes; there the file is private because the user's folder is.
+  if (process.platform !== "win32") assert.equal((await stat(saved())).mode & 0o777, 0o600);
   assert.match((await run(["accounts"])).text, /YOUTUBE\s+@lab/);
 });
 
@@ -148,7 +149,9 @@ test("the menu signs in with a pasted key, and signing out doesn't end that key 
 test("the menu publishes only after showing the post and hearing yes", async () => {
   await run(["login"]);
   await writeFile(join(dir, "my clip.mp4"), "video");
-  const steps = (last) => [["What would you like", "Publish a video"], ["Video", join(dir, "my clip.mp4").replaceAll(" ", "\\ ")], ["Where to", ["YouTube @lab", "TikTok @lab.tok"]],
+  const clip = join(dir, "my clip.mp4");
+  const pasted = process.platform === "win32" ? `"${clip}"` : clip.replaceAll(" ", "\\ ");
+  const steps = (last) => [["What would you like", "Publish a video"], ["Video", pasted], ["Where to", ["YouTube @lab", "TikTok @lab.tok"]],
     ["Caption", "Hello"], ["The same text", false], ["Text for TikTok", "--not a flag"], ["Text for YouTube", ""],
     ["Who can watch", "Unlisted"], ["Is it made for kids", false], ["Does it show", true], ["When", "At a set time"], ["Date and time", "2099-01-02 18:00"], ["Send it", last], ["What would you like", "Quit"]];
   const no = scripted(...steps(false));
