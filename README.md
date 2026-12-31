@@ -7,7 +7,7 @@ npm install -g tapewing
 tapewing
 ```
 
-`tapewing` on its own opens a menu: sign in, connect accounts, publish, set up an AI agent. It needs Node 22 or later, nothing else, and a Tapewing workspace. The full guide is at [tapewing.com/cli](https://tapewing.com/cli).
+`tapewing` on its own opens a menu: sign in, connect accounts, publish. It needs Node 22 or later, nothing else, and a Tapewing workspace. The full guide is at [tapewing.com/cli](https://tapewing.com/cli).
 
 ```bash
 tapewing login
@@ -32,16 +32,18 @@ tapewing status <id> --wait
 
 ## With an AI agent
 
-**Claude Code:** choose "Set up an AI agent" in the menu. It adds a skill that teaches Claude when and how to publish, and what to ask you first. Or install the same thing as a plugin:
+Sign in with `tapewing login`, then ask your agent to publish a video. It uses the access you gave this computer.
+
+**Claude Code** needs nothing else. If it's on your computer, signing in adds `~/.claude/skills/tapewing-publish-video/SKILL.md`, which tells Claude how to publish and what to ask you first. Updating tapewing updates it, and signing out removes it. If you change or delete the file, it stays that way. With a `TAPEWING_KEY` instead of a sign-in, install the same thing as a plugin:
 
 ```bash
 claude plugin marketplace add DendeberiaOleksandr/tapewing-cli
 claude plugin install tapewing@tapewing
 ```
 
-**Any other agent that can run commands:** give it [skills/publish-video/SKILL.md](skills/publish-video/SKILL.md).
+**Any other agent that can run commands:** ask it to publish with `tapewing`. `tapewing --help` tells it where to find the [same instructions](skills/publish-video/SKILL.md).
 
-Sign in yourself first, with `tapewing login`. The agent uses the access you gave this computer, so it can publish. Tell it to use `--for-approval` when you want to look first, or give it a `TAPEWING_KEY` whose posts always wait. It can't approve posts or connect accounts.
+Tell the agent to use `--for-approval` when you want to look first, or give it a `TAPEWING_KEY` whose posts always wait. It can't approve posts or connect accounts.
 
 ## Development
 

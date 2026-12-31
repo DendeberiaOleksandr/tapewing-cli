@@ -1,6 +1,6 @@
 {
   "name": "tapewing",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Publish short videos to YouTube Shorts, Instagram Reels and TikTok from a terminal, a script or an AI agent",
   "keywords": ["youtube-shorts", "instagram-reels", "tiktok", "video", "publish", "schedule", "social-media", "cli", "ai-agent", "claude-code"],
   "homepage": "https://tapewing.com/cli",

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -182,14 +183,54 @@ test("the menu asks who sees the video on TikTok when nobody approves it", async
   assert.deepEqual(state.made.map((m) => m.tiktok), [{ privacy: "draft" }, { privacy: "public", allowComment: true, allowDuet: false, allowStitch: false }]);
 });
 
-test("the menu adds the skill to Claude Code and asks before replacing a changed one", async () => {
-  await run(["login"]);
+test("signing in lets Claude Code publish, and signing out takes that back", async () => {
   const skill = join(dir, "claude", "skills", "tapewing-publish-video", "SKILL.md");
-  await run([], { prompt: scripted(["What would you like", "Set up an AI agent"], ["Which agent", "Claude Code"]) });
-  assert.match(await readFile(skill, "utf8"), /name: publish-video/);
+  const read = () => readFile(skill, "utf8").catch(() => null);
+  const login = () => ((state.answers = ["APPROVED"]), run(["login"]));
+  // Nobody uses Claude Code here, so there is nothing to add and nothing to say.
+  assert.doesNotMatch((await login()).text, /Claude/);
+  assert.equal(await read(), null);
+
+  // The menu catches up for those who signed in earlier, once.
+  await mkdir(join(dir, "claude"));
+  const visit = async () => { const prompt = scripted(["What would you like", "Quit"]); await run([], { prompt }); return prompt.said.join("\n"); };
+  assert.match(await visit(), /Claude Code can publish for you now/);
+  assert.match(await read(), /name: publish-video/);
+  assert.doesNotMatch(await visit(), /Claude/);
+
+  await run(["logout"]);
+  assert.equal(await read(), null);
+  const again = await login();
+  assert.match(again.text, /Claude Code can publish for you now[\s\S]*signing out removes/);
+
+  // An older version's instructions follow an update; a person's own changes and deletions stay.
+  const note = join(dir, "state", "tapewing", "claude-skill");
+  await writeFile(skill, "from an older version");
+  await writeFile(note, createHash("sha256").update("from an older version").digest("hex"));
+  await run(["accounts"]);
+  assert.match(await read(), /name: publish-video/);
   await writeFile(skill, "my own notes");
-  await run([], { prompt: scripted(["What would you like", "Set up an AI agent"], ["Which agent", "Claude Code"], [skill, false]) });
-  assert.equal(await readFile(skill, "utf8"), "my own notes");
+  await run(["accounts"]);
+  await visit();
+  await run(["logout"]);
+  assert.equal(await read(), "my own notes");
+  assert.doesNotMatch((await login()).text, /Claude/);
+  await rm(skill);
+  await run(["logout"]);
+  await login();
+  await rm(skill);
+  await visit();
+  assert.equal(await read(), null);
+});
+
+test("Claude Code isn't told twice, or on servers", async () => {
+  await mkdir(join(dir, "claude", "plugins"), { recursive: true });
+  const skill = join(dir, "claude", "skills");
+  await run([], { prompt: scripted(["What would you like", "Quit"]), env: { TAPEWING_KEY: "tapewing_sk_pasted" } });
+  await writeFile(join(dir, "claude", "plugins", "installed_plugins.json"), '{"plugins":{"tapewing@tapewing":[{}]}}');
+  assert.doesNotMatch((await run(["login"])).text, /Claude/);
+  assert.equal(await stat(skill).catch(() => null), null);
+  assert.match((await run(["--help"])).text, /AI agents: .*SKILL\.md$/);
 });
 
 test("without a person there is no menu", async () => {

@@ -1,13 +1,12 @@
-import { access, copyFile, mkdir, readFile } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { teachClaude } from "./claude.js";
 import { CliError } from "./errors.js";
 import { login, logout, remember } from "./login.js";
 import { Cancelled, bold, dim } from "./prompt.js";
 import { publishAt } from "./time.js";
 
-const SKILL = fileURLToPath(new URL("../skills/publish-video/SKILL.md", import.meta.url));
 const NAMES = { TIKTOK: "TikTok", YOUTUBE: "YouTube", INSTAGRAM: "Instagram" };
 
 /** What `tapewing` shows a person who typed nothing else. `run` runs a command as if it had been typed. */
@@ -40,6 +39,8 @@ async function screen(ctx, run) {
     await ctx.credentials.forget(ctx.base);
     return welcome(ctx);
   }
+  // For those who signed in before tapewing did this by itself.
+  if (!ctx.env.TAPEWING_KEY) await teachClaude(ctx);
   const connected = accounts.filter((a) => a.status === "CONNECTED");
   prompt.say(`${bold(about.workspace)}  ${dim(connected.length ? connected.map((a) => `${NAMES[a.platform]} @${a.handle}`).join(" · ") : "no accounts connected yet")}`);
   if (accounts.length > connected.length) prompt.say(dim(`Not connected: ${accounts.filter((a) => a.status !== "CONNECTED").map((a) => `${NAMES[a.platform]} @${a.handle}`).join(", ")}`));
@@ -48,7 +49,6 @@ async function screen(ctx, run) {
   const choice = await prompt.select("What would you like to do?", [
     ...(connected.length ? [publish, connect] : [connect]),
     { label: "Latest publications", value: "list" },
-    { label: "Set up an AI agent", value: "agent" },
     ...(ctx.env.TAPEWING_KEY ? [] : [{ label: "Sign out", value: "logout" }]),
     { label: "Quit", value: "quit" },
   ]);
@@ -56,7 +56,6 @@ async function screen(ctx, run) {
   if (choice === "publish") await back(ctx, () => publishVideo(ctx, run, about, connected));
   if (choice === "connect") await back(ctx, () => connectAccount(ctx, about));
   if (choice === "list") await run(["list", "--limit", "10"]);
-  if (choice === "agent") await back(ctx, () => setUpAgent(ctx));
   if (choice === "logout") await logout(ctx);
   return choice;
 }
@@ -163,21 +162,4 @@ export function dropped(typed) {
   if (quoted) return quoted[2];
   const path = process.platform === "win32" ? typed : typed.replace(/\\(.)/g, "$1");
   return path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
-}
-
-async function setUpAgent({ prompt, env }) {
-  const target = join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "skills", "tapewing-publish-video", "SKILL.md");
-  const agent = await prompt.select("Which agent?", [
-    { label: "Claude Code", value: "claude", hint: "adds a skill for all your projects" },
-    { label: "Another agent", value: "other" },
-  ]);
-  if (agent === "other") {
-    prompt.say(`Give your agent these instructions:\n${SKILL}\nIt needs to be able to run commands on this computer.`);
-    return;
-  }
-  const [mine, theirs] = await Promise.all([SKILL, target].map((p) => readFile(p, "utf8").catch(() => null)));
-  if (theirs !== null && theirs !== mine && !(await prompt.yes(`${target} is different from this version. Replace it?`, false))) return;
-  await mkdir(join(target, ".."), { recursive: true });
-  await copyFile(SKILL, target);
-  prompt.say(`Added ${target}\nStart a new Claude Code session and ask it to publish a video. It can use the access you gave this computer.`);
 }

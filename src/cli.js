@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { Api, baseUrl } from "./api.js";
 import { openInBrowser } from "./browser.js";
+import { ClaudeSkill, SKILL } from "./claude.js";
 import { Credentials } from "./credentials.js";
 import { CliError, usage } from "./errors.js";
 import { Uploads, sha256, uploaded, videoFile } from "./files.js";
@@ -63,7 +64,8 @@ you may leave them out, and whoever approves the post answers.
 The same publish command run twice makes one publication. Posting to a TikTok profile means you agree to TikTok's
 Music Usage Confirmation: https://www.tiktok.com/legal/page/global/music-usage-confirmation/en
 On a server, set TAPEWING_KEY to an API key from https://tapewing.com/app/api-keys instead of signing in. It goes first.
-Exit codes: 0 done, 1 failed, 2 wrong command, 3 still going when the wait ended.`;
+Exit codes: 0 done, 1 failed, 2 wrong command, 3 still going when the wait ended.
+AI agents: before you publish for someone, read ${SKILL}`;
 
 const text = { type: "string" };
 const flag = { type: "boolean" };
@@ -120,6 +122,7 @@ export async function main(argv, { env = process.env, out = (s) => process.stdou
     if (!command.open) {
       ctx.api = await ctx.signedIn();
       if (!ctx.api) throw usage("Sign in first: tapewing login. On a server, set TAPEWING_KEY to a key from https://tapewing.com/app/api-keys instead.");
+      await ctx.claude.refresh();
     }
     return (await command.run(ctx, values, positionals[0])) ?? 0;
   } catch (e) {
@@ -144,7 +147,7 @@ function context({ env, pause, open, say }) {
     const key = env.TAPEWING_KEY?.trim() || (await credentials.load(base))?.key;
     return key ? new Api({ key, base, version, pause }) : null;
   };
-  return { env, pause, open, say, base, version, credentials, signedIn };
+  return { env, pause, open, say, base, version, credentials, claude: new ClaudeSkill(env), signedIn };
 }
 
 /* ─────────────── Commands ─────────────── */

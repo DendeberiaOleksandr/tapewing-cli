@@ -1,5 +1,6 @@
 import { hostname } from "node:os";
 import { Api } from "./api.js";
+import { teachClaude } from "./claude.js";
 import { CliError } from "./errors.js";
 
 /** Signs in through the browser: shows a code, waits until a person allows it, and keeps the key it gets. */
@@ -22,23 +23,26 @@ export async function login(ctx) {
 }
 
 /** Checks a key before keeping it, then ends the one this computer had before. */
-export async function remember({ credentials, base, version, pause, say }, saved) {
+export async function remember(ctx, saved) {
+  const { credentials, base, version, pause, say } = ctx;
   const about = await new Api({ key: saved.key, base, version, pause }).key();
   const before = await credentials.load(base);
   const place = await credentials.save(base, saved);
   if (before?.made === "login" && before.key !== saved.key) await revoke({ base, version, pause }, before.key);
   say(`Signed in to ${about.workspace}. The key is in ${place}.`);
+  await teachClaude(ctx);
   return about;
 }
 
 /** Forgets the key here. A key made by signing in is revoked too; a pasted one may be in use elsewhere, so it stays. */
-export async function logout({ credentials, base, version, pause, say, env }) {
+export async function logout({ credentials, claude, base, version, pause, say, env }) {
   const saved = await credentials.load(base);
   if (!saved) {
     say("You’re not signed in on this computer.");
   } else {
     const ended = saved.made === "login" && (await revoke({ base, version, pause }, saved.key));
     await credentials.forget(base);
+    await claude.remove();
     say(ended ? "Signed out. The key no longer works."
       : `Signed out here. The key ${saved.made === "pasted" ? "you pasted still works" : "may still work"}; revoke it under API keys in Tapewing if nothing else needs it.`);
   }
