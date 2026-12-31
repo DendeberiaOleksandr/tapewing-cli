@@ -13,18 +13,28 @@ tapewing
 tapewing login
 tapewing accounts
 tapewing publish lesson-06.mp4 --to youtube,instagram --caption "5 verbs you use daily" \
-  --at 2027-02-02T18:00 --tz Europe/Warsaw \
+  --youtube-title "5 Spanish verbs you use daily" --cover lesson-06.jpg \
   --youtube-privacy public --made-for-kids no --synthetic no
-tapewing status <id> --wait
+```
+
+The command shows the upload, then each platform until it is over:
+
+```
+✓ YouTube @spanish_daily: published  https://www.youtube.com/shorts/…
+✓ Instagram @spanish_daily: published  https://www.instagram.com/reel/…
 ```
 
 `tapewing --help` lists everything. Add `--json` to get one JSON document on stdout, errors included.
 
 - The video goes from your computer straight to Tapewing's storage, up to 4 GB.
 - The same command run twice makes one publication. `--again` posts it once more on purpose.
-- `--dry-run` checks a command and posts nothing.
+- `--at 2027-02-02T18:00 --tz Europe/Warsaw` schedules a post. Follow it with `tapewing status <id> --wait`.
+- `--dry-run` checks a command, shows what each platform would get, and posts nothing.
+- What a platform would refuse is said before the upload.
+- Covers: `--cover` takes a picture (YouTube, Instagram), `--cover-at` a frame of the video in seconds (TikTok, Instagram).
 - Posts go out by themselves. Add `--for-approval` to have an owner or admin approve one in Tapewing first.
-- Nothing is assumed about who sees a video: `--youtube-privacy` and `--tiktok-privacy` are required for those platforms. `--tiktok-privacy draft` leaves it in the TikTok app, and you post it from there.
+- Nothing is assumed about who sees a video or what they may do: YouTube needs a title and three answers, TikTok `--tiktok-privacy` and `--tiktok-allow`. Leave one out and the command names it. `--tiktok-privacy draft` leaves the video in the TikTok app, and you post it from there.
+- Until TikTok approves Tapewing for public posts, use a draft. `tapewing accounts` says what works today.
 - `tapewing login` opens Tapewing in the browser: check the code and click Allow. The computer gets a key of its own, kept in the macOS keychain, or elsewhere in `~/.config/tapewing/credentials.json`, readable only by you. `tapewing logout` revokes it.
 - On a server, set `TAPEWING_KEY` to a key from https://tapewing.com/app/api-keys instead. Such a key can be made so that its posts always wait for approval. It goes before the saved one.
 - The menu appears only for a person at a terminal. Agents and scripts get the help text.

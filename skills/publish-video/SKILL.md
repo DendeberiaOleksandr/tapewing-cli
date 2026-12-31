@@ -13,12 +13,13 @@ Posts are public, hard to take back, and by default nobody checks them after you
 
 1. `tapewing accounts` shows where you can post.
 2. Settle the text, the accounts and the time. Without `--at` the post goes out as soon as possible. Give the time zone with `--tz`; ask if you don't know it.
-3. For YouTube, three answers are the user's to give, so ask, or use the ones their instructions state. Never guess them:
+3. For YouTube, write a title (`--youtube-title`, up to 100 characters) and a description (`--youtube-description`). Add tags, language and category when you know them (`--youtube-tags`, `--youtube-language`, `--youtube-audio-language`, `--youtube-category`). Three answers are the user's to give, so ask, or use the ones their instructions state. Never guess them:
    - `--youtube-privacy public|unlisted|private`
    - `--made-for-kids yes|no`
    - `--synthetic yes|no`: does it show realistic altered or AI-made content?
-4. For TikTok, `--tiktok-privacy` is required. `public|friends|followers|private` posts to the profile. `draft` sends the video to the creator's TikTok drafts, without the text: the user finishes it in the TikTok app. TikTok wants a person to choose who can see each post, so ask, or use what their instructions state ("post it publicly" is an answer). Never pick it yourself. For a post on the profile, ask too what viewers may do (`--tiktok-allow comment,duet,stitch`, all off otherwise) and whether it promotes something (`--tiktok-disclose your-brand,branded-content`).
-5. Add `--dry-run` to check the command. It uploads and posts nothing, and says whether the post waits for approval (`waitsForApproval`).
+4. For TikTok, `--tiktok-privacy` is required. `public|friends|followers|private` posts to the profile. `draft` sends the video to the creator's TikTok drafts, without the text: the user finishes it in the TikTok app. TikTok wants a person to choose who can see each post, so ask, or use what their instructions state ("post it publicly" is an answer). Never pick it yourself. For a post on the profile, `--tiktok-allow` is required too: what viewers may do, `all`, `none` or some of `comment,duet,stitch`. Ask that as well, and whether the video promotes something (`--tiktok-disclose your-brand,branded-content`). `tapewing accounts` says when TikTok limits what an account can do; until TikTok approves Tapewing for public posts, offer a draft.
+5. A cover is optional. `--cover <image>` is a JPEG or PNG picture, for YouTube and Instagram. `--cover-at <seconds>` is a frame of the video, for TikTok and Instagram. TikTok takes only a frame and YouTube only a picture, so for both give both.
+6. Add `--dry-run` to check the command. Tapewing checks everything it can, uploads and posts nothing, and shows what each platform would get.
 
 ## Publish
 
@@ -26,21 +27,21 @@ Posts are public, hard to take back, and by default nobody checks them after you
 tapewing publish lesson-06.mp4 \
   --to youtube,instagram \
   --caption "Ordering coffee in Spanish #spanish" \
-  --caption-youtube "Ordering coffee in Spanish
-
-Five phrases you can use today." \
-  --at 2027-02-02T18:00 --tz Europe/Warsaw \
+  --youtube-title "Ordering coffee in Spanish" \
+  --youtube-description "Five phrases you can use today." \
+  --youtube-tags "spanish,learn spanish" --youtube-language en --youtube-category Education \
   --youtube-privacy public --made-for-kids no --synthetic no \
+  --cover lesson-06.jpg \
   --json
 ```
 
-Each platform can have its own text: `--caption-youtube` (its first line becomes the title), `--caption-instagram`, `--caption-tiktok`.
+`--at 2027-02-02T18:00 --tz Europe/Warsaw` schedules it instead. Each platform can have its own text: `--youtube-description`, `--caption-instagram`, `--caption-tiktok`.
 
-Running the same command again is safe: it finds the publication made before. Do that after a timeout or a lost connection. Use `--again` only when the user wants the same video posted twice.
+A post for now makes the command wait until every platform has answered, usually a few minutes and 15 at most. Give the command that long: raise your tool's time limit or run it in the background. If it is cut off, run the same command again: it finds the publication made before, posts nothing twice and goes on waiting. `--no-wait` comes back at once. Use `--again` only when the user wants the same video posted twice.
 
 ## Afterwards
 
-`tapewing status <id> --wait --json` waits until it is over or a person has to act. Tell the user what happened on each platform, with the links.
+Tell the user what happened on each platform, with the links. A `note` says what didn’t work on a post that did go out, such as its cover: pass it on. For a scheduled post, or after `--no-wait`, look with `tapewing status <id> --wait --json`.
 
 - `AWAITING_APPROVAL`: you sent it for approval, or this key always waits. An owner or admin approves it in Tapewing. Give the user `dashboardUrl`. Don't try to get around it.
 - `SCHEDULED`: goes out at its time. Don't wait for a post that is hours away.

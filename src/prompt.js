@@ -24,7 +24,7 @@ export class Prompt {
     return this.#keys(question, choices, (at) => choices[at].value);
   }
 
-  /** Any of `choices`; space marks, Enter confirms at least one, or `none` too when that is an answer. */
+  /** Any of `choices`; space marks, `a` marks all, Enter confirms at least one, or `none` too when that is an answer. */
   many(question, choices, { none = false } = {}) {
     const marked = new Set(choices.length === 1 ? [0] : []);
     return this.#keys(question, choices, () => (marked.size || none ? choices.filter((_, i) => marked.has(i)).map((c) => c.value) : undefined), marked);
@@ -33,20 +33,21 @@ export class Prompt {
   yes = (question, preferred = true) => this.select(question, preferred
     ? [{ label: "Yes", value: true }, { label: "No", value: false }] : [{ label: "No", value: false }, { label: "Yes", value: true }]);
 
-  /** A line of text. `check` returns what to use, or throws with what is wrong. */
-  async text(question, { check = (s) => s, secret = false, hint } = {}) {
+  /** A line of text, starting from `suggested`. `check` returns what to use, or throws with what is wrong. */
+  async text(question, { check = (s) => s, secret = false, hint, suggested = "" } = {}) {
     const shown = `${bold(question)}${hint ? ` ${dim(hint)}` : ""}\n${secret ? `${accent("›")} ` : ""}`;
-    for (;;) {
-      const answer = await this.#line(shown, secret);
+    for (let start = suggested; ;) {
+      const answer = await this.#line(shown, secret, start);
       try {
         return await check(answer.trim());
       } catch (e) {
         this.say(e.message);
+        if (!secret) start = answer; // correct it, don't type it again
       }
     }
   }
 
-  async #line(shown, secret) {
+  async #line(shown, secret, start) {
     const quiet = new Writable({ write: (_chunk, _encoding, done) => done() });
     this.output.write(shown);
     const lines = createInterface({ input: this.input, output: secret ? quiet : this.output, terminal: true, historySize: 0 });
@@ -54,7 +55,9 @@ export class Prompt {
     lines.on("SIGINT", () => stop.abort());
     lines.on("close", () => stop.abort());
     try {
-      return await lines.question(secret ? "" : `${accent("›")} `, { signal: stop.signal });
+      const answer = lines.question(secret ? "" : `${accent("›")} `, { signal: stop.signal });
+      if (start) lines.write(start);
+      return await answer;
     } catch {
       throw new Cancelled();
     } finally {
@@ -72,7 +75,7 @@ export class Prompt {
     });
     // One screen line per choice, or moving back up would miscount.
     const draw = () => lines().map((l) => `\x1b[2K${fit(l, (output.columns || 80) - 1)}\n`).join("");
-    output.write(`${bold(question)}${marked ? ` ${dim("space to mark, enter to go on")}` : ""}\n\x1b[?25l${draw()}`);
+    output.write(`${bold(question)}${marked ? ` ${dim("space to mark, a for all, enter to go on")}` : ""}\n\x1b[?25l${draw()}`);
     return new Promise((resolve, reject) => {
       emitKeypressEvents(input);
       input.setRawMode?.(true);
@@ -95,6 +98,7 @@ export class Prompt {
         if (key.name === "up" || key.name === "k") at = (at + choices.length - 1) % choices.length;
         else if (key.name === "down" || key.name === "j") at = (at + 1) % choices.length;
         else if (marked && key.name === "space") marked.has(at) ? marked.delete(at) : marked.add(at);
+        else if (marked && key.name === "a") marked.size === choices.length ? marked.clear() : choices.forEach((_, i) => marked.add(i));
         else if (number >= 1 && number <= choices.length && Number.isInteger(number)) at = number - 1;
         else return;
         output.write(`\x1b[${choices.length}A${draw()}`);
@@ -105,7 +109,7 @@ export class Prompt {
 }
 
 /** Cuts styled text to a width, leaving the styling codes whole. */
-function fit(text, width) {
+export function fit(text, width) {
   let seen = 0;
   let cut = "";
   for (const part of text.split(/(\x1b\[\d+m)/)) {

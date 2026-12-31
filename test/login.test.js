@@ -40,13 +40,15 @@ beforeEach(async () => {
     if (call === "GET /v1/key") return send(200, { name: "k", workspace: "Coffee Lab", canPublish: state.canPublish, appUrl: `${url}/app` });
     if (call === "DELETE /v1/key") return state.keys.delete(key), send(204);
     if (call === "GET /v1/accounts") {
-      return send(200, { items: [{ id: "a-yt", platform: "YOUTUBE", handle: "lab", status: "CONNECTED" }, { id: "a-tt", platform: "TIKTOK", handle: "lab.tok", status: "CONNECTED" }] });
+      return send(200, { items: [{ id: "a-yt", platform: "YOUTUBE", handle: "lab", status: "CONNECTED" }, { id: "a-tt", platform: "TIKTOK", handle: "lab.tok", status: "CONNECTED", ...state.tiktok }] });
     }
+    if (call === "POST /v1/publications/check") return send(204);
+    if (call === "POST /v1/covers") return send(201, { id: "c1" });
     if (call === "POST /v1/media") return send(201, { media: { id: "m1" }, upload: { url: `${url}/storage`, method: "PUT", headers: {} } });
     if (call === "GET /v1/media/m1") return send(200, { id: "m1", status: "UPLOADED", issues: {} });
     if (call === "POST /v1/publications") {
       state.made.push(JSON.parse(raw));
-      return send(201, { id: "p1", caption: "", dashboardUrl: url, destinations: [{ platform: "YOUTUBE", handle: "lab", status: "AWAITING_APPROVAL" }] });
+      return send(201, { id: "p1", caption: "", dashboardUrl: url, destinations: [{ platform: "YOUTUBE", handle: "lab", status: state.canPublish ? "PUBLISHED" : "AWAITING_APPROVAL" }] });
     }
     send(404, { detail: "Not found." });
   });
@@ -94,7 +96,7 @@ function scripted(...answers) {
     },
     many: async (q, choices) => { const wanted = next(q); return choices.filter((c) => wanted.includes(c.label)).map((c) => c.value); },
     yes: async (q) => next(q),
-    text: async (q, { check = (s) => s } = {}) => check(next(q)),
+    text: async (q, { check = (s) => s, suggested } = {}) => { const answer = next(q); return check(typeof answer === "function" ? answer(suggested) : answer); },
   };
 }
 
@@ -149,12 +151,14 @@ test("the menu signs in with a pasted key, and signing out doesn't end that key 
 
 test("the menu publishes only after showing the post and hearing yes", async () => {
   await run(["login"]);
-  await writeFile(join(dir, "my clip.mp4"), "video");
+  // Both a video by name and a picture by content, so one path serves both questions.
+  await writeFile(join(dir, "my clip.mp4"), Buffer.from("ffd8ffe0", "hex"));
   const clip = join(dir, "my clip.mp4");
   const pasted = process.platform === "win32" ? `"${clip}"` : clip.replaceAll(" ", "\\ ");
   const steps = (last) => [["What would you like", "Publish a video"], ["Video", pasted], ["Where to", ["YouTube @lab", "TikTok @lab.tok"]],
-    ["Caption", "Hello"], ["The same text", false], ["Text for TikTok", "--not a flag"], ["Text for YouTube", ""],
-    ["Who can watch", "Unlisted"], ["Is it made for kids", false], ["Does it show", true], ["When", "At a set time"], ["Date and time", "2099-01-02 18:00"], ["Send it", last], ["What would you like", "Quit"]];
+    ["Caption", "--not a flag\\nSecond line"], ["YouTube title", (suggested) => `${suggested}!`], ["YouTube description", "Hello"], ["YouTube tags", "a, b"], ["Language", "en"],
+    ["Who can watch", "Unlisted"], ["Is it made for kids", false], ["Does it show", true], ["Set the category", true], ["Category", "Education"], ["Mark what applies", ["Don’t notify subscribers"]],
+    ["Cover", "A picture"], ["Picture", pasted], ["Which second of the video for TikTok", "1,5"], ["When", "At a set time"], ["Date and time", "2099-01-02 18:00"], ["Send it", last], ["What would you like", "Quit"]];
   const no = scripted(...steps(false));
   assert.match((await run([], { prompt: no })).text, /Nothing was sent/);
   assert.equal(state.made.length, 0);
@@ -164,7 +168,8 @@ test("the menu publishes only after showing the post and hearing yes", async () 
   assert.equal(state.made.length, 1);
   const { publishAt, ...rest } = state.made[0];
   assert.match(publishAt, /^2099-01-0[123]T/);
-  assert.deepEqual(rest, { mediaId: "m1", accountIds: ["a-tt", "a-yt"], caption: "Hello", captions: { tiktok: "--not a flag" }, youtube: { privacy: "unlisted", madeForKids: false, syntheticMedia: true } });
+  assert.deepEqual(rest, { mediaId: "m1", accountIds: ["a-tt", "a-yt"], caption: "--not a flag\nSecond line", captions: { youtube: "Hello" }, cover: { imageId: "c1", atMs: 1500 },
+    youtube: { title: "--not a flag!", tags: ["a", "b"], language: "en", audioLanguage: "en", privacy: "unlisted", madeForKids: false, syntheticMedia: true, categoryId: "27", notifySubscribers: false } });
 });
 
 test("the menu asks who sees the video on TikTok when nobody approves it", async () => {
@@ -174,11 +179,17 @@ test("the menu asks who sees the video on TikTok when nobody approves it", async
   const steps = (ready, ...tiktok) => scripted(["What would you like", "Publish a video"], ["Video", join(dir, "clip.mp4").replaceAll("\\", process.platform === "win32" ? "\\" : "\\\\")],
     ["Where to", ["TikTok @lab.tok"]], ["Caption", "Hello"], ...tiktok, ["When", "Now"], ["Ready", ready], ["What would you like", "Quit"]);
   const draft = steps("Publish it", ["Who can see it", "Nobody yet, send a draft"]);
-  assert.match((await run([], { prompt: draft })).text, /sent to drafts/);
-  const profile = steps("Send it for approval first", ["Who can see it", "Everyone"], ["What may viewers", ["Comment"]], ["Does it promote", []]);
+  assert.match((await run([], { prompt: draft })).text, /sent to your drafts/);
+  const profile = steps("Send it for approval first", ["Who can see it", "Everyone"], ["What may viewers", ["Comment"]], ["Does it promote", []], ["Cover", "A frame of the video"], ["Which second", "0"]);
   await run([], { prompt: profile });
   await run([], { prompt: steps("Don’t post it", ["Who can see it", "Nobody yet, send a draft"]) });
   assert.equal(draft.left.length + profile.left.length, 0);
+  // Before TikTok's audit only what works is offered, with the reason.
+  state.tiktok = { tiktokPrivacy: ["draft", "private"], note: "TikTok hasn’t approved Tapewing for public posts yet." };
+  assert.match((await run([], { prompt: steps("Publish it", ["Who can see it", "Everyone"]) })).text, /no “Everyone” among Only me,Nobody yet/);
+  const limited = steps("Don’t post it", ["Who can see it", "Nobody yet, send a draft"]);
+  await run([], { prompt: limited });
+  assert.match(limited.said.join("\n"), /hasn’t approved Tapewing for public posts/);
   assert.deepEqual(state.made.map((m) => m.waitForApproval), [undefined, true]);
   assert.deepEqual(state.made.map((m) => m.tiktok), [{ privacy: "draft" }, { privacy: "public", allowComment: true, allowDuet: false, allowStitch: false }]);
 });
@@ -252,6 +263,12 @@ test("arrows, space and Esc", async () => {
     answers.push(await answer);
   }
   assert.deepEqual(answers, ["two", "three", ["one", "three"]]);
+  const all = prompt.many("?", choices);
+  await press("a", " ", "\r");
+  assert.deepEqual(await all, ["two", "three"]);
+  const edited = prompt.text("?", { suggested: "Hello", check: (s) => { if (s === "Hello!") throw new Error("Not that."); return s; } });
+  await press("!", "\r", "?", "\r");
+  assert.equal(await edited, "Hello!?");
   const none = prompt.many("?", choices, { none: true });
   await press("\r");
   assert.deepEqual(await none, []);

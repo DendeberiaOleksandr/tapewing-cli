@@ -26,6 +26,10 @@ export class Api {
   startUpload = async (file) => (await this.call("POST", "/v1/media", { body: file })).body;
   publication = async (id) => (await this.call("GET", `/v1/publications/${encodeURIComponent(id)}`)).body;
   publications = async (query) => (await this.call("GET", `/v1/publications?${new URLSearchParams(query)}`)).body;
+  /** Would this publication be accepted? Throws what is wrong. The video doesn't have to be there yet. */
+  check = (body) => this.call("POST", "/v1/publications/check", { body });
+  /** The same picture sent again gives the same id. */
+  addCover = async (picture) => (await this.call("POST", "/v1/covers", { bytes: picture.bytes, headers: { "Content-Type": picture.contentType } })).body;
   cancel = (id) => this.call("DELETE", `/v1/publications/${encodeURIComponent(id)}`);
 
   /** Safe to repeat: the same idempotency key never makes a second publication. */
@@ -34,7 +38,7 @@ export class Api {
     return { created: r.status === 201, publication: r.body };
   }
 
-  async call(method, path, { body, headers } = {}) {
+  async call(method, path, { body, bytes, headers } = {}) {
     for (let attempt = 1; ; attempt++) {
       let response, text;
       try {
@@ -48,7 +52,7 @@ export class Api {
             ...(body && { "Content-Type": "application/json" }),
             ...headers,
           },
-          body: body && JSON.stringify(body),
+          body: bytes ?? (body && JSON.stringify(body)),
         });
         text = await response.text();
       } catch (e) {
@@ -70,10 +74,10 @@ export class Api {
   }
 
   /** Sends the file straight to storage. The link carries its own permission, so the key stays out of it. */
-  async upload(path, size, target) {
+  async upload(path, size, target, onSent) {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await put(path, size, target);
+        return await put(path, size, target, onSent);
       } catch (e) {
         if (attempt >= TRIES || e instanceof CliError) throw e instanceof CliError ? e : new CliError(`The upload broke off: ${e.message}. Run the same command again.`);
         await this.pause(1000 * 2 ** (attempt - 1));
@@ -82,7 +86,7 @@ export class Api {
   }
 }
 
-async function put(path, size, { url, method, headers }) {
+async function put(path, size, { url, method, headers }, onSent = () => {}) {
   const send = new URL(url).protocol === "https:" ? httpsRequest : httpRequest;
   const req = send(url, { method, headers: { ...headers, "Content-Length": size } });
   const answer = new Promise((resolve, reject) => {
@@ -95,7 +99,13 @@ async function put(path, size, { url, method, headers }) {
   answer.catch(() => {});
   req.setTimeout(120_000, () => req.destroy(new Error("storage stopped answering")));
   // Storage may answer before it has read everything; its status explains more than the broken pipe does.
-  const sent = pipeline(createReadStream(path), req).then(() => answer);
+  const sent = pipeline(createReadStream(path), async function* count(chunks) {
+    let bytes = 0;
+    for await (const chunk of chunks) {
+      yield chunk;
+      onSent(bytes += chunk.length);
+    }
+  }, req).then(() => answer);
   const status = await Promise.race([answer, sent]);
   if (status >= 500) throw new Error(`storage answered ${status}`);
   if (status >= 300) throw new CliError(`Storage refused the file (${status}). Run the same command again to get a new upload link.`);
