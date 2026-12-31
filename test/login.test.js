@@ -166,6 +166,20 @@ test("the menu publishes only after showing the post and hearing yes", async () 
   assert.deepEqual(rest, { mediaId: "m1", accountIds: ["a-tt", "a-yt"], caption: "Hello", captions: { tiktok: "--not a flag" }, youtube: { privacy: "unlisted", madeForKids: false, syntheticMedia: true } });
 });
 
+test("the menu asks how TikTok gets the video when nobody approves it", async () => {
+  state.canPublish = true;
+  await run(["login"]);
+  await writeFile(join(dir, "clip.mp4"), "video");
+  const steps = (...tiktok) => scripted(["What would you like", "Publish a video"], ["Video", join(dir, "clip.mp4").replaceAll("\\", process.platform === "win32" ? "\\" : "\\\\")],
+    ["Where to", ["TikTok @lab.tok"]], ["Caption", "Hello"], ...tiktok, ["When", "Now"], ["Publish it", true], ["What would you like", "Quit"]);
+  const draft = steps(["How should TikTok", "As a draft"]);
+  assert.match((await run([], { prompt: draft })).text, /sent to drafts/);
+  const profile = steps(["How should TikTok", "Straight to the profile"], ["Who can see it", "Everyone"], ["What may viewers", ["Comment"]], ["Does it promote", []]);
+  await run([], { prompt: profile });
+  assert.equal(draft.left.length + profile.left.length, 0);
+  assert.deepEqual(state.made.map((m) => m.tiktok), [undefined, { privacy: "public", allowComment: true, allowDuet: false, allowStitch: false }]);
+});
+
 test("the menu adds the skill to Claude Code and asks before replacing a changed one", async () => {
   await run(["login"]);
   const skill = join(dir, "claude", "skills", "tapewing-publish-video", "SKILL.md");
@@ -195,6 +209,9 @@ test("arrows, space and Esc", async () => {
     answers.push(await answer);
   }
   assert.deepEqual(answers, ["two", "three", ["one", "three"]]);
+  const none = prompt.many("?", choices, { none: true });
+  await press("\r");
+  assert.deepEqual(await none, []);
   const left = prompt.select("?", choices);
   await press("\x03");
   await assert.rejects(left, Cancelled);

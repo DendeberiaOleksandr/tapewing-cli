@@ -24,10 +24,10 @@ export class Prompt {
     return this.#keys(question, choices, (at) => choices[at].value);
   }
 
-  /** Any of `choices`; space marks, Enter confirms at least one. */
-  many(question, choices) {
+  /** Any of `choices`; space marks, Enter confirms at least one, or `none` too when that is an answer. */
+  many(question, choices, { none = false } = {}) {
     const marked = new Set(choices.length === 1 ? [0] : []);
-    return this.#keys(question, choices, () => (marked.size ? choices.filter((_, i) => marked.has(i)).map((c) => c.value) : undefined), marked);
+    return this.#keys(question, choices, () => (marked.size || none ? choices.filter((_, i) => marked.has(i)).map((c) => c.value) : undefined), marked);
   }
 
   yes = (question, preferred = true) => this.select(question, preferred

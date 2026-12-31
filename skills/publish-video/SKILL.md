@@ -17,7 +17,8 @@ Posts are public and hard to take back. Publish only what the user, or the instr
    - `--youtube-privacy public|unlisted|private`
    - `--made-for-kids yes|no`
    - `--synthetic yes|no`: does it show realistic altered or AI-made content?
-4. Add `--dry-run` to check the command. It uploads and posts nothing.
+4. For TikTok there are two ways. Without options the video goes to the creator's TikTok drafts, without the text: the user finishes it in the TikTok app. With `--tiktok-privacy public|friends|followers|private` it is posted to the profile. TikTok wants a person to choose who can see each post, so ask, or use what their instructions state. Never pick it yourself. Ask too what viewers may do (`--tiktok-allow comment,duet,stitch`, all off otherwise) and whether it promotes something (`--tiktok-disclose your-brand,branded-content`).
+5. Add `--dry-run` to check the command. It uploads and posts nothing.
 
 ## Publish
 
@@ -41,10 +42,10 @@ Running the same command again is safe: it finds the publication made before. Do
 
 `tapewing status <id> --wait --json` waits until it is over or a person has to act. Tell the user what happened on each platform, with the links.
 
-- `AWAITING_APPROVAL`: an owner or admin approves it in Tapewing. Give the user `dashboardUrl`. TikTok posts always wait like this, whatever the key may do. Don't try to get around it.
+- `AWAITING_APPROVAL`: an owner or admin approves it in Tapewing. Give the user `dashboardUrl`. Don't try to get around it.
 - `SCHEDULED`: approved, goes out at its time. Don't wait for a post that is hours away.
-- `PUBLISHED`: live; `url` has the link. TikTok may have it in the creator's drafts instead, to be posted from the TikTok app.
-- `FAILED`: `error` says why. Fix that before you make a new publication.
+- `PUBLISHED`: live; `url` has the link. With `toDrafts: true` it isn't live yet: the video is in the creator's TikTok drafts. Tell the user to open the notification in the TikTok app, paste the text and post it.
+- `FAILED`: `error` says why. TikTok takes up to 5 unfinished drafts in 24 hours. Fix that before you make a new publication.
 - `UNKNOWN`: the platform hasn't confirmed it and it may be live. Ask the user to look at the account. Don't post it again.
 
 `tapewing cancel <id>` cancels a publication made with a key, before it is sent. To change one, cancel it and publish again with the new text or time.

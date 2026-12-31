@@ -179,6 +179,24 @@ test("a dry run sends nothing", async () => {
   assert.deepEqual(state.requests, ["GET /v1/accounts"]);
 });
 
+test("TikTok gets a draft, or a post when the command says who can see it", async () => {
+  const draft = await run("publish", video(), "--to", "tiktok", "--caption", "Try", "--dry-run", "--json");
+  assert.equal(JSON.parse(draft.out).request.tiktok, undefined);
+  assert.match((await run("publish", video(), "--to", "tiktok", "--caption", "Try", "--dry-run")).out, /on TikTok: sent to drafts, without the text/);
+  const args = ["publish", video(), "--to", "tiktok", "--caption", "Try", "--tiktok-privacy", "public", "--tiktok-allow", "stitch, comment", "--tiktok-disclose", "your-brand"];
+  assert.match((await run(...args, "--dry-run")).out, /visible to everyone, comment, stitch on, disclosed as your-brand/);
+  assert.match((await run(...args.slice(0, 8), "--dry-run")).out, /comments, duets and stitches off$/);
+  assert.equal((await run(...args)).code, 0);
+  assert.deepEqual([...state.made.values()][0].request.tiktok,
+    { privacy: "public", allowComment: true, allowDuet: false, allowStitch: true, yourBrand: true, brandedContent: false });
+  state.statuses = ["PUBLISHED"];
+  state.made.values().next().value.publication.destinations[0].toDrafts = true;
+  assert.match((await run("status", "p1")).out, /in TikTok drafts[\s\S]*paste it there/);
+  const refused = await run("publish", video(), "--to", "tiktok", "--caption", "Try", "--tiktok-allow", "comment");
+  assert.equal(refused.code, 2);
+  assert.match(refused.err, /--tiktok-privacy public, friends, followers or private/);
+});
+
 test("waits until posts are out, and stops where a person has to act", async () => {
   state.statuses = ["PROCESSING", "PROCESSING", "PUBLISHED"];
   const done = await run("publish", video(), "--to", "instagram", "--caption", "Wait", "--wait", "--json");
@@ -209,7 +227,9 @@ test("wrong commands are refused before anything is sent", async () => {
     ["publish", video(), "--caption", "x"], ["publish", video(), "--to", "youtube"], ["publish", "missing.mp4", "--to", "youtube", "--caption", "x"],
     ["publish", video(), "--to", "youtube", "--caption", "x", "--capton-youtube", "typo"], ["publish", video(), "--to", "youtube", "--caption", "two", "words"],
     ["publish", video(), "--to", "youtube", "--caption", "x", "--made-for-kids", "maybe"], ["publish", video(), "--to", "youtube", "--caption", "x", "--at", "2099-01-01T10:00"],
-    ["publish", video(), "--to", "youtube", "--caption", "x", "--instagram-feed", "no"], ["publish", video(), "--to", "nobody", "--caption", "x"],
+    ["publish", video(), "--to", "youtube", "--caption", "x", "--instagram-feed", "no"],
+    ["publish", video(), "--to", "youtube", "--caption", "x", "--tiktok-privacy", "public"], ["publish", video(), "--to", "tiktok", "--caption", "x", "--tiktok-privacy", "everyone"],
+    ["publish", video(), "--to", "tiktok", "--caption", "x", "--tiktok-privacy", "public", "--tiktok-allow", "likes"], ["publish", video(), "--to", "nobody", "--caption", "x"],
     ["constructor"], ["status"], ["list", "--limit", "0"],
   ]) {
     assert.equal((await run(...args)).code, 2, args.join(" "));

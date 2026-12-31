@@ -44,6 +44,10 @@ publish
   --youtube-tags <list>    Separated by commas
   --instagram-feed <yes|no>     Also show the reel in the feed and profile grid
   --instagram-cover-ms <n>      Cover frame, in milliseconds from the start
+  --tiktok-privacy <v>     public, friends, followers or private: post to the TikTok profile, for them to see.
+                           Without it the video goes to TikTok drafts, and you post it from the TikTok app
+  --tiktok-allow <list>    What viewers may do there: comment,duet,stitch. Without it: none of them
+  --tiktok-disclose <list> If it promotes something: your-brand,branded-content
   --dry-run                Check the command and show what would be posted; uploads and posts nothing
   --wait                   Wait until it is posted, fails or needs a person
   --id <text>              Your own ID for this publication, instead of one made from its content
@@ -53,7 +57,8 @@ Everywhere
   --json                   One JSON document on stdout, errors too: {"error": {"message": …}}
   --timeout <minutes>      How long --wait waits (15)
 
-The same publish command run twice makes one publication. TikTok posts always wait for a person in Tapewing.
+The same publish command run twice makes one publication. Posting to a TikTok profile means you agree to TikTok's
+Music Usage Confirmation: https://www.tiktok.com/legal/page/global/music-usage-confirmation/en
 On a server, set TAPEWING_KEY to an API key from https://tapewing.com/app/api-keys instead of signing in. It goes first.
 Exit codes: 0 done, 1 failed, 2 wrong command, 3 still going when the wait ended.`;
 
@@ -71,7 +76,8 @@ const COMMANDS = {
     options: {
       to: text, caption: text, "caption-youtube": text, "caption-instagram": text, "caption-tiktok": text, at: text, tz: text,
       "youtube-privacy": text, "youtube-title": text, "youtube-tags": text, "made-for-kids": text, synthetic: text,
-      "paid-promotion": text, "instagram-feed": text, "instagram-cover-ms": text, id: text, again: flag, "dry-run": flag, ...WAIT,
+      "paid-promotion": text, "instagram-feed": text, "instagram-cover-ms": text,
+      "tiktok-privacy": text, "tiktok-allow": text, "tiktok-disclose": text, id: text, again: flag, "dry-run": flag, ...WAIT,
     },
     run: publish,
   },
@@ -181,21 +187,30 @@ async function publish(ctx, v, path) {
     tags: v["youtube-tags"]?.split(",").map((t) => t.trim()).filter(Boolean),
   });
   const instagram = compact({ shareToFeed: yesNo(v, "instagram-feed"), coverOffsetMs: whole(v, "instagram-cover-ms", 0) });
+  const allowed = someOf(v, "tiktok-allow", ["comment", "duet", "stitch"]);
+  const disclosed = someOf(v, "tiktok-disclose", ["your-brand", "branded-content"]);
+  const tiktok = compact({
+    privacy: oneOf(v, "tiktok-privacy", ["public", "friends", "followers", "private"]),
+    allowComment: allowed?.includes("comment"), allowDuet: allowed?.includes("duet"), allowStitch: allowed?.includes("stitch"),
+    yourBrand: disclosed?.includes("your-brand"), brandedContent: disclosed?.includes("branded-content"),
+  });
+  if (tiktok && !tiktok.privacy) throw usage("Say who can see it on TikTok: --tiktok-privacy public, friends, followers or private. Without any --tiktok option the video goes to TikTok drafts.");
   const captions = compact({ tiktok: v["caption-tiktok"], youtube: v["caption-youtube"], instagram: v["caption-instagram"] });
 
   const file = await videoFile(path);
   const destinations = choose(v.to, await api.accounts());
   const platforms = PLATFORMS.filter((p) => destinations.some((a) => a.platform === p));
-  for (const [platform, given] of [["YOUTUBE", youtube ?? captions?.youtube], ["INSTAGRAM", instagram ?? captions?.instagram], ["TIKTOK", captions?.tiktok]]) {
+  for (const [platform, given] of [["YOUTUBE", youtube ?? captions?.youtube], ["INSTAGRAM", instagram ?? captions?.instagram], ["TIKTOK", tiktok ?? captions?.tiktok]]) {
     if (given !== undefined && !platforms.includes(platform)) throw usage(`There are options for ${label(platform)}, but --to doesn’t include it.`);
   }
   const request = compact({
-    accountIds: destinations.map((a) => a.id).sort(), caption: v.caption.trim(), captions, publishAt: at, youtube, instagram,
+    accountIds: destinations.map((a) => a.id).sort(), caption: v.caption.trim(), captions, publishAt: at, youtube, instagram, tiktok,
   });
   if (v["dry-run"]) {
     print({ dryRun: true, file: file.path, destinations, request }, () =>
       [`Nothing was sent. This would post ${file.filename}`, `  to    ${destinations.map(where).join(", ")}`, `  when  ${at ?? "as soon as possible"}`,
-        ...platforms.map((p) => `  ${label(p)}: ${captions?.[p.toLowerCase()] ?? request.caption}`)].join("\n"));
+        ...platforms.map((p) => `  ${label(p)}: ${captions?.[p.toLowerCase()] ?? request.caption}`),
+        ...(platforms.includes("TIKTOK") ? [`  ${onTikTok(tiktok, allowed, disclosed)}`] : [])].join("\n"));
     return 0;
   }
 
@@ -290,11 +305,13 @@ function outcome(publication, waited) {
 function describe(p) {
   const waits = p.destinations.some((d) => d.status === "AWAITING_APPROVAL");
   const unsure = p.destinations.some((d) => d.status === "UNKNOWN");
+  const drafts = p.destinations.some((d) => d.toDrafts && d.status === "PUBLISHED");
   return [
     `Publication ${p.id}`,
-    ...p.destinations.map((d) => `  ${where(d)}: ${words(d.status)}${d.status === "SCHEDULED" && d.publishAt ? ` for ${d.publishAt}` : ""}`
+    ...p.destinations.map((d) => `  ${where(d)}: ${d.toDrafts && d.status === "PUBLISHED" ? "in TikTok drafts" : words(d.status)}${d.status === "SCHEDULED" && d.publishAt ? ` for ${d.publishAt}` : ""}`
       + `${d.url ? `  ${d.url}` : ""}${d.error ? `\n    ${d.error}` : ""}`),
     ...(waits ? [`An owner or admin approves it here: ${p.dashboardUrl}`] : []),
+    ...(drafts ? ["To post the draft, open the notification in the TikTok app. Drafts arrive without the text, so paste it there."] : []),
     ...(unsure ? ["The platform hasn’t confirmed the result. Look at the account before posting it again."] : []),
   ].join("\n");
 }
@@ -304,9 +321,16 @@ function issueLines(issues, platforms, severity) {
     .map((i) => `  ${label(p)} ${i.severity === "ERROR" ? "refuses it" : "warning"}: ${i.message}`));
 }
 
+/** What a dry run says about TikTok, where nothing is assumed and the text stays behind with drafts. */
+const onTikTok = (options, allowed, disclosed) => (options
+  ? `on TikTok: posted to the profile, visible to ${{ public: "everyone", friends: "friends", followers: "followers", private: "only the account" }[options.privacy]}, `
+    + `${allowed?.length ? allowed.join(", ") : "comments, duets and stitches"} ${allowed?.length ? "on" : "off"}${disclosed?.length ? `, disclosed as ${disclosed.join(", ")}` : ""}`
+  : "on TikTok: sent to drafts, without the text; you post it from the TikTok app. If the post waits for approval, the approver may choose the profile");
+
 /** The API names JSON fields; people here typed flags. */
 const inFlags = (message) => message.replaceAll("youtube.privacy", "--youtube-privacy").replaceAll("youtube.madeForKids", "--made-for-kids yes|no")
-  .replaceAll("youtube.syntheticMedia", "--synthetic yes|no").replace("(true for", "(yes for");
+  .replaceAll("youtube.syntheticMedia", "--synthetic yes|no").replace("(true for", "(yes for")
+  .replaceAll("tiktok.privacy", "--tiktok-privacy");
 
 const label = (platform) => ({ TIKTOK: "TikTok", YOUTUBE: "YouTube", INSTAGRAM: "Instagram" })[platform] ?? platform;
 const where = (a) => `${label(a.platform)} @${a.handle}`;
@@ -321,6 +345,14 @@ function compact(object) {
 function oneOf(v, name, allowed) {
   if (v[name] !== undefined && !allowed.includes(v[name])) throw usage(`--${name} can be ${allowed.join(", ")}.`);
   return v[name];
+}
+
+/** A list of words from `allowed`, or undefined when the flag is missing. */
+function someOf(v, name, allowed) {
+  if (v[name] === undefined) return undefined;
+  const given = v[name].split(",").map((s) => s.trim()).filter(Boolean);
+  if (!given.length || given.some((g) => !allowed.includes(g))) throw usage(`--${name} can be ${allowed.join(", ")}, separated by commas.`);
+  return allowed.filter((a) => given.includes(a));
 }
 
 function yesNo(v, name) {

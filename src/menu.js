@@ -126,14 +126,23 @@ async function publishVideo({ prompt, zone }, run, about, accounts) {
     flag("made-for-kids", (await prompt.yes("Is it made for kids?", false)) ? "yes" : "no");
     flag("synthetic", (await prompt.yes("Does it show realistic altered or AI-made content?", false)) ? "yes" : "no");
   }
+  // While a post waits, its approver answers this in Tapewing.
+  if (platforms.includes("TIKTOK") && about.canPublish && await prompt.select("How should TikTok get it?", [
+    { label: "As a draft", value: false, hint: "you add the text and post it from the TikTok app" },
+    { label: "Straight to the profile", value: true, hint: "you agree to TikTok’s Music Usage Confirmation" },
+  ])) {
+    flag("tiktok-privacy", await prompt.select("Who can see it on TikTok?", [["Everyone", "public"], ["Friends", "friends"], ["Followers", "followers"], ["Only me", "private"]].map(([label, value]) => ({ label, value }))));
+    const allow = await prompt.many("What may viewers do?", [["Comment", "comment"], ["Duet", "duet"], ["Stitch", "stitch"]].map(([label, value]) => ({ label, value })), { none: true });
+    if (allow.length) flag("tiktok-allow", allow.join(","));
+    const promotes = await prompt.many("Does it promote anything?", [{ label: "Your own brand", value: "your-brand" }, { label: "Another brand, for something of value", value: "branded-content" }], { none: true });
+    if (promotes.length) flag("tiktok-disclose", promotes.join(","));
+  }
   if (await prompt.select("When?", [{ label: about.canPublish ? "Now" : "As soon as it’s approved", value: false }, { label: "At a set time", value: true }])) {
     flag("at", await prompt.text("Date and time", { hint: `such as 2027-02-02 18:00, ${zone} time`, check: (s) => publishAt(s, /(Z|[+-]\d{2}:\d{2})$/.test(s) ? undefined : zone) }));
   }
   prompt.say("");
   if ((await run([...args, "--dry-run"])) !== 0) return;
-  if (chosen.some((a) => a.platform === "TIKTOK") || !about.canPublish) {
-    prompt.say(dim(about.canPublish ? "The TikTok post waits for approval in Tapewing." : "It waits for approval in Tapewing before it goes out."));
-  }
+  if (!about.canPublish) prompt.say(dim("It waits for approval in Tapewing before it goes out."));
   prompt.say("");
   if (await prompt.yes(about.canPublish ? "Publish it?" : "Send it for approval?")) await run(args);
 }

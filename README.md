@@ -23,7 +23,8 @@ tapewing status <id> --wait
 - The video goes from your computer straight to Tapewing's storage, up to 4 GB.
 - The same command run twice makes one publication. `--again` posts it once more on purpose.
 - `--dry-run` checks a command and posts nothing.
-- Posts wait for approval in Tapewing unless you let this computer publish on its own. TikTok posts always wait.
+- Posts wait for approval in Tapewing unless you let this computer publish on its own.
+- TikTok gets the video as a draft, which you post from the TikTok app. Add `--tiktok-privacy public` to post it to the profile.
 - `tapewing login` opens Tapewing in the browser, where you compare a code and choose what the computer may do. It gets a key of its own, kept in the macOS keychain, or elsewhere in `~/.config/tapewing/credentials.json`, readable only by you. `tapewing logout` revokes it.
 - On a server, set `TAPEWING_KEY` to a key from https://tapewing.com/app/api-keys instead. It goes before the saved one.
 - The menu appears only for a person at a terminal. Agents and scripts get the help text.
