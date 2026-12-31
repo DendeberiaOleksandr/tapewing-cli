@@ -127,11 +127,13 @@ async function publishVideo({ prompt, zone }, run, about, accounts) {
     flag("synthetic", (await prompt.yes("Does it show realistic altered or AI-made content?", false)) ? "yes" : "no");
   }
   // While a post waits, its approver answers this in Tapewing.
-  if (platforms.includes("TIKTOK") && about.canPublish && await prompt.select("How should TikTok get it?", [
-    { label: "As a draft", value: false, hint: "you add the text and post it from the TikTok app" },
-    { label: "Straight to the profile", value: true, hint: "you agree to TikTok’s Music Usage Confirmation" },
-  ])) {
-    flag("tiktok-privacy", await prompt.select("Who can see it on TikTok?", [["Everyone", "public"], ["Friends", "friends"], ["Followers", "followers"], ["Only me", "private"]].map(([label, value]) => ({ label, value }))));
+  const audience = platforms.includes("TIKTOK") && about.canPublish && await prompt.select("Who can see it on TikTok?", [
+    { label: "Everyone", value: "public" }, { label: "Friends", value: "friends" }, { label: "Followers", value: "followers" }, { label: "Only me", value: "private" },
+    { label: "Nobody yet, send a draft", value: "draft", hint: "you add the text and post it from the TikTok app" },
+  ]);
+  if (audience) flag("tiktok-privacy", audience);
+  if (audience && audience !== "draft") {
+    prompt.say(dim("Posting to TikTok means you agree to its Music Usage Confirmation: https://www.tiktok.com/legal/page/global/music-usage-confirmation/en"));
     const allow = await prompt.many("What may viewers do?", [["Comment", "comment"], ["Duet", "duet"], ["Stitch", "stitch"]].map(([label, value]) => ({ label, value })), { none: true });
     if (allow.length) flag("tiktok-allow", allow.join(","));
     const promotes = await prompt.many("Does it promote anything?", [{ label: "Your own brand", value: "your-brand" }, { label: "Another brand, for something of value", value: "branded-content" }], { none: true });
@@ -142,9 +144,17 @@ async function publishVideo({ prompt, zone }, run, about, accounts) {
   }
   prompt.say("");
   if ((await run([...args, "--dry-run"])) !== 0) return;
-  if (!about.canPublish) prompt.say(dim("It waits for approval in Tapewing before it goes out."));
   prompt.say("");
-  if (await prompt.yes(about.canPublish ? "Publish it?" : "Send it for approval?")) await run(args);
+  if (!about.canPublish) {
+    if (await prompt.yes("Send it for approval?")) await run(args);
+    return;
+  }
+  const send = await prompt.select("Ready?", [
+    { label: "Publish it", value: args },
+    { label: "Send it for approval first", value: [...args, "--for-approval"], hint: "an owner or admin approves it in Tapewing" },
+    { label: "Don’t post it", value: null },
+  ]);
+  if (send) await run(send);
 }
 
 /** The path as the terminal pastes a dropped file: quoted, or with escaped spaces. */

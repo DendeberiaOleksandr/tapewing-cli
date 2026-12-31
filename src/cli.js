@@ -34,8 +34,9 @@ publish
   --caption <text>         The text for every platform
   --caption-youtube <text> Other text on one platform; also --caption-instagram, --caption-tiktok
   --at <time>              When to post: 2027-02-02T18:00 with --tz, or 2027-02-02T18:00:00+01:00
-                           Without it: as soon as possible, or as soon as a person approves
+                           Without it: as soon as possible
   --tz <zone>              Time zone of --at, such as Europe/Warsaw
+  --for-approval           Don’t post yet: an owner or admin approves it in Tapewing first
   --youtube-privacy <v>    public, unlisted or private
   --made-for-kids <yes|no>      YouTube asks this about every video
   --synthetic <yes|no>          Realistic altered or AI-made content (YouTube)
@@ -44,9 +45,9 @@ publish
   --youtube-tags <list>    Separated by commas
   --instagram-feed <yes|no>     Also show the reel in the feed and profile grid
   --instagram-cover-ms <n>      Cover frame, in milliseconds from the start
-  --tiktok-privacy <v>     public, friends, followers or private: post to the TikTok profile, for them to see.
-                           Without it the video goes to TikTok drafts, and you post it from the TikTok app
-  --tiktok-allow <list>    What viewers may do there: comment,duet,stitch. Without it: none of them
+  --tiktok-privacy <v>     Who can see it on TikTok: public, friends, followers or private.
+                           Or draft: it waits in the TikTok app, and you post it from there
+  --tiktok-allow <list>    What viewers may do on TikTok: comment,duet,stitch. Without it: none of them
   --tiktok-disclose <list> If it promotes something: your-brand,branded-content
   --dry-run                Check the command and show what would be posted; uploads and posts nothing
   --wait                   Wait until it is posted, fails or needs a person
@@ -57,6 +58,8 @@ Everywhere
   --json                   One JSON document on stdout, errors too: {"error": {"message": …}}
   --timeout <minutes>      How long --wait waits (15)
 
+YouTube needs --youtube-privacy, --made-for-kids and --synthetic; TikTok needs --tiktok-privacy. With --for-approval
+you may leave them out, and whoever approves the post answers.
 The same publish command run twice makes one publication. Posting to a TikTok profile means you agree to TikTok's
 Music Usage Confirmation: https://www.tiktok.com/legal/page/global/music-usage-confirmation/en
 On a server, set TAPEWING_KEY to an API key from https://tapewing.com/app/api-keys instead of signing in. It goes first.
@@ -77,7 +80,7 @@ const COMMANDS = {
       to: text, caption: text, "caption-youtube": text, "caption-instagram": text, "caption-tiktok": text, at: text, tz: text,
       "youtube-privacy": text, "youtube-title": text, "youtube-tags": text, "made-for-kids": text, synthetic: text,
       "paid-promotion": text, "instagram-feed": text, "instagram-cover-ms": text,
-      "tiktok-privacy": text, "tiktok-allow": text, "tiktok-disclose": text, id: text, again: flag, "dry-run": flag, ...WAIT,
+      "tiktok-privacy": text, "tiktok-allow": text, "tiktok-disclose": text, id: text, again: flag, "dry-run": flag, "for-approval": flag, ...WAIT,
     },
     run: publish,
   },
@@ -190,27 +193,38 @@ async function publish(ctx, v, path) {
   const allowed = someOf(v, "tiktok-allow", ["comment", "duet", "stitch"]);
   const disclosed = someOf(v, "tiktok-disclose", ["your-brand", "branded-content"]);
   const tiktok = compact({
-    privacy: oneOf(v, "tiktok-privacy", ["public", "friends", "followers", "private"]),
+    privacy: oneOf(v, "tiktok-privacy", ["public", "friends", "followers", "private", "draft"]),
     allowComment: allowed?.includes("comment"), allowDuet: allowed?.includes("duet"), allowStitch: allowed?.includes("stitch"),
     yourBrand: disclosed?.includes("your-brand"), brandedContent: disclosed?.includes("branded-content"),
   });
-  if (tiktok && !tiktok.privacy) throw usage("Say who can see it on TikTok: --tiktok-privacy public, friends, followers or private. Without any --tiktok option the video goes to TikTok drafts.");
+  if ((allowed || disclosed) && [undefined, "draft"].includes(tiktok.privacy)) {
+    throw usage("--tiktok-allow and --tiktok-disclose are for posts on the TikTok profile. Say who can see it: --tiktok-privacy public|friends|followers|private.");
+  }
   const captions = compact({ tiktok: v["caption-tiktok"], youtube: v["caption-youtube"], instagram: v["caption-instagram"] });
 
   const file = await videoFile(path);
-  const destinations = choose(v.to, await api.accounts());
+  const [accounts, about] = await Promise.all([api.accounts(), api.key()]);
+  const destinations = choose(v.to, accounts);
   const platforms = PLATFORMS.filter((p) => destinations.some((a) => a.platform === p));
   for (const [platform, given] of [["YOUTUBE", youtube ?? captions?.youtube], ["INSTAGRAM", instagram ?? captions?.instagram], ["TIKTOK", tiktok ?? captions?.tiktok]]) {
     if (given !== undefined && !platforms.includes(platform)) throw usage(`There are options for ${label(platform)}, but --to doesn’t include it.`);
   }
+  const waits = !!v["for-approval"] || !about.canPublish;
+  const missing = waits ? [] : [
+    platforms.includes("YOUTUBE") && [youtube?.privacy, youtube?.madeForKids, youtube?.syntheticMedia].includes(undefined)
+      && "YouTube needs --youtube-privacy public|unlisted|private, --made-for-kids yes|no and --synthetic yes|no.",
+    platforms.includes("TIKTOK") && !tiktok?.privacy
+      && "TikTok needs --tiktok-privacy public|friends|followers|private, or --tiktok-privacy draft to finish it in the TikTok app.",
+  ].filter(Boolean);
+  if (missing.length) throw usage([...missing, "To let whoever approves the post answer instead, add --for-approval."].join("\n"));
   const request = compact({
-    accountIds: destinations.map((a) => a.id).sort(), caption: v.caption.trim(), captions, publishAt: at, youtube, instagram, tiktok,
+    accountIds: destinations.map((a) => a.id).sort(), caption: v.caption.trim(), captions, publishAt: at, youtube, instagram, tiktok, waitForApproval: v["for-approval"],
   });
   if (v["dry-run"]) {
-    print({ dryRun: true, file: file.path, destinations, request }, () =>
-      [`Nothing was sent. This would post ${file.filename}`, `  to    ${destinations.map(where).join(", ")}`, `  when  ${at ?? "as soon as possible"}`,
+    print({ dryRun: true, file: file.path, destinations, waitsForApproval: waits, request }, () =>
+      [`Nothing was sent. This would post ${file.filename}`, `  to    ${destinations.map(where).join(", ")}`, `  when  ${at ?? "as soon as possible"}${waits ? ", once an owner or admin approves it" : ""}`,
         ...platforms.map((p) => `  ${label(p)}: ${captions?.[p.toLowerCase()] ?? request.caption}`),
-        ...(platforms.includes("TIKTOK") ? [`  ${onTikTok(tiktok, allowed, disclosed)}`] : [])].join("\n"));
+        ...(platforms.includes("TIKTOK") ? [`  on TikTok: ${onTikTok(tiktok, allowed, disclosed, waits)}`] : [])].join("\n"));
     return 0;
   }
 
@@ -230,6 +244,7 @@ async function publish(ctx, v, path) {
     }
     throw e.status === 422 ? new CliError(inFlags(e.message), { status: 422 }) : e;
   }
+  if (result.created && !waits && tiktok && tiktok.privacy !== "draft" && !allowed) say("Comments, duets and stitches are off on TikTok. To allow them, add --tiktok-allow comment,duet,stitch.");
   if (!result.created) say("This was already made earlier, so nothing new was posted. To post it once more, add --again.");
   const publication = v.wait ? await waitFor(ctx, result.publication, timeout) : result.publication;
   print({ created: result.created, publication }, () => describe(publication));
@@ -322,10 +337,11 @@ function issueLines(issues, platforms, severity) {
 }
 
 /** What a dry run says about TikTok, where nothing is assumed and the text stays behind with drafts. */
-const onTikTok = (options, allowed, disclosed) => (options
-  ? `on TikTok: posted to the profile, visible to ${{ public: "everyone", friends: "friends", followers: "followers", private: "only the account" }[options.privacy]}, `
+const onTikTok = (options, allowed, disclosed, waits) => (options && options.privacy !== "draft"
+  ? `${waits ? "you ask for a post on" : "posted to"} the profile, visible to ${{ public: "everyone", friends: "friends", followers: "followers", private: "only the account" }[options.privacy]}, `
     + `${allowed?.length ? allowed.join(", ") : "comments, duets and stitches"} ${allowed?.length ? "on" : "off"}${disclosed?.length ? `, disclosed as ${disclosed.join(", ")}` : ""}`
-  : "on TikTok: sent to drafts, without the text; you post it from the TikTok app. If the post waits for approval, the approver may choose the profile");
+  : options ? `${waits ? "you ask for a draft" : "sent to drafts"}, without the text; you post it from the TikTok app`
+    : "whoever approves it chooses who can see it, or a draft");
 
 /** The API names JSON fields; people here typed flags. */
 const inFlags = (message) => message.replaceAll("youtube.privacy", "--youtube-privacy").replaceAll("youtube.madeForKids", "--made-for-kids yes|no")

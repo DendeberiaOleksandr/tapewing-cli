@@ -21,7 +21,7 @@ let dir, server, url, state;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "tapewing-"));
   await writeFile(join(dir, "clip.mp4"), Buffer.alloc(300_000, 7));
-  state = { media: new Map(), made: new Map(), requests: [], uploads: [], failNext: [], issues: {}, statuses: [] };
+  state = { media: new Map(), made: new Map(), requests: [], uploads: [], failNext: [], issues: {}, statuses: [], canPublish: true };
   server = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -47,6 +47,7 @@ beforeEach(async () => {
     }
     if (req.headers.authorization !== `Bearer ${KEY}`) return send(401, { detail: "This API key doesn’t work." });
     if (path === "/v1/accounts") return send(200, { items: ACCOUNTS });
+    if (path === "/v1/key") return send(200, { name: "k", workspace: "Lab", canPublish: state.canPublish, appUrl: `${url}/app` });
     if (req.method === "POST" && path === "/v1/media") {
       const id = `m${state.media.size + 1}`;
       const media = { id, ...JSON.parse(raw), status: "PENDING_UPLOAD", issues: state.issues };
@@ -173,28 +174,54 @@ test("a video a platform refuses is not posted", async () => {
 });
 
 test("a dry run sends nothing", async () => {
-  const r = await run("publish", video(), "--to", "youtube", "--caption", "Try", "--dry-run");
+  const r = await run("publish", video(), "--to", "youtube", "--caption", "Try", "--for-approval", "--dry-run");
   assert.equal(r.code, 0);
   assert.match(r.out, /Nothing was sent/);
-  assert.deepEqual(state.requests, ["GET /v1/accounts"]);
+  assert.match(r.out, /as soon as possible, once an owner or admin approves it/);
+  assert.deepEqual(state.requests.toSorted(), ["GET /v1/accounts", "GET /v1/key"]);
 });
 
-test("TikTok gets a draft, or a post when the command says who can see it", async () => {
-  const draft = await run("publish", video(), "--to", "tiktok", "--caption", "Try", "--dry-run", "--json");
-  assert.equal(JSON.parse(draft.out).request.tiktok, undefined);
-  assert.match((await run("publish", video(), "--to", "tiktok", "--caption", "Try", "--dry-run")).out, /on TikTok: sent to drafts, without the text/);
+test("each command decides whether someone approves the post first", async () => {
+  const args = ["publish", video(), "--to", "instagram,tiktok", "--caption", "Look", "--tiktok-privacy", "draft"];
+  const dry = async (...more) => JSON.parse((await run(...args, "--dry-run", "--json", ...more)).out);
+  assert.equal((await dry()).waitsForApproval, false);
+  assert.equal((await dry("--for-approval")).waitsForApproval, true);
+  assert.match((await run(...args, "--for-approval", "--dry-run")).out, /on TikTok: you ask for a draft/);
+  assert.match((await run(...args.slice(0, 6), "--for-approval", "--dry-run")).out, /on TikTok: whoever approves it chooses/);
+  await run(...args, "--for-approval");
+  await run(...args);
+  assert.deepEqual([...state.made.values()].map((m) => m.request.waitForApproval), [true, undefined]);
+  state.canPublish = false;
+  assert.equal((await dry()).waitsForApproval, true);
+});
+
+test("TikTok gets what the command says, and nothing without it", async () => {
+  const silent = await run("publish", video(), "--to", "tiktok", "--caption", "Try");
+  assert.equal(silent.code, 2);
+  assert.match(silent.err, /--tiktok-privacy public\|friends\|followers\|private, or --tiktok-privacy draft/);
+  assert.equal(state.uploads.length, 0);
+  const both = await run("publish", video(), "--to", "tiktok,youtube", "--caption", "Try");
+  assert.match(both.err, /YouTube needs[\s\S]*TikTok needs[\s\S]*--for-approval/);
+  const draft = ["publish", video(), "--to", "tiktok", "--caption", "Try", "--tiktok-privacy", "draft", "--dry-run"];
+  assert.deepEqual(JSON.parse((await run(...draft, "--json")).out).request.tiktok, { privacy: "draft" });
+  assert.match((await run(...draft)).out, /on TikTok: sent to drafts, without the text/);
   const args = ["publish", video(), "--to", "tiktok", "--caption", "Try", "--tiktok-privacy", "public", "--tiktok-allow", "stitch, comment", "--tiktok-disclose", "your-brand"];
   assert.match((await run(...args, "--dry-run")).out, /visible to everyone, comment, stitch on, disclosed as your-brand/);
   assert.match((await run(...args.slice(0, 8), "--dry-run")).out, /comments, duets and stitches off$/);
-  assert.equal((await run(...args)).code, 0);
+  const posted = await run(...args);
+  assert.equal(posted.code, 0);
+  assert.doesNotMatch(posted.err, /are off on TikTok/);
+  assert.match((await run(...args.slice(0, 8), "--again")).err, /are off on TikTok[\s\S]*--tiktok-allow/);
   assert.deepEqual([...state.made.values()][0].request.tiktok,
     { privacy: "public", allowComment: true, allowDuet: false, allowStitch: true, yourBrand: true, brandedContent: false });
   state.statuses = ["PUBLISHED"];
   state.made.values().next().value.publication.destinations[0].toDrafts = true;
   assert.match((await run("status", "p1")).out, /in TikTok drafts[\s\S]*paste it there/);
-  const refused = await run("publish", video(), "--to", "tiktok", "--caption", "Try", "--tiktok-allow", "comment");
-  assert.equal(refused.code, 2);
-  assert.match(refused.err, /--tiktok-privacy public, friends, followers or private/);
+  for (const more of [[], ["--tiktok-privacy", "draft"], ["--for-approval"]]) {
+    const refused = await run("publish", video(), "--to", "tiktok", "--caption", "Try", "--tiktok-allow", "comment", ...more);
+    assert.equal(refused.code, 2);
+    assert.match(refused.err, /for posts on the TikTok profile/);
+  }
 });
 
 test("waits until posts are out, and stops where a person has to act", async () => {
@@ -203,7 +230,7 @@ test("waits until posts are out, and stops where a person has to act", async () 
   assert.equal(done.code, 0);
   assert.equal(JSON.parse(done.out).publication.destinations[0].status, "PUBLISHED");
   state.statuses = [];
-  const tiktok = await run("publish", video(), "--to", "tiktok", "--caption", "Wait", "--wait");
+  const tiktok = await run("publish", video(), "--to", "tiktok", "--caption", "Wait", "--for-approval", "--wait");
   assert.equal(tiktok.code, 0);
   assert.match(tiktok.out, /awaiting approval[\s\S]*approves it here/);
 });
@@ -217,8 +244,12 @@ test("failures and time running out have their own exit codes", async () => {
 });
 
 test("YouTube's missing answers are named as flags", async () => {
+  const early = await run("publish", video(), "--to", "youtube", "--caption", "x", "--youtube-privacy", "public");
+  assert.equal(early.code, 2);
+  assert.match(early.err, /--made-for-kids yes\|no[\s\S]*--for-approval/);
+  assert.equal(state.uploads.length, 0);
   state.failNext.push({ path: "POST /v1/publications", status: 422, detail: "YouTube needs youtube.privacy (public, unlisted or private), youtube.madeForKids and youtube.syntheticMedia (true for realistic altered or AI-made content)." });
-  const r = await run("publish", video(), "--to", "youtube", "--caption", "x", "--json");
+  const r = await run("publish", video(), "--to", "youtube", "--caption", "x", "--for-approval", "--json");
   assert.match(JSON.parse(r.out).error.message, /--youtube-privacy .*--made-for-kids yes\|no and --synthetic yes\|no \(yes for/);
 });
 
@@ -234,7 +265,7 @@ test("wrong commands are refused before anything is sent", async () => {
   ]) {
     assert.equal((await run(...args)).code, 2, args.join(" "));
   }
-  assert.ok(state.requests.every((r) => r === "GET /v1/accounts"));
+  assert.ok(state.requests.every((r) => ["GET /v1/accounts", "GET /v1/key"].includes(r)));
 });
 
 test("the key never shows up in output and never goes to an unencrypted address", async () => {

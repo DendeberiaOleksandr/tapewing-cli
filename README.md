@@ -1,6 +1,6 @@
 # Tapewing command line
 
-Publish short videos to YouTube Shorts, Instagram Reels and TikTok from a terminal, a script or an AI agent, with [Tapewing](https://tapewing.com). A person approves each post, unless you say otherwise.
+Publish short videos to YouTube Shorts, Instagram Reels and TikTok from a terminal, a script or an AI agent, with [Tapewing](https://tapewing.com). Sign in once, then say in each command where the video goes.
 
 ```bash
 npm install -g tapewing
@@ -23,10 +23,10 @@ tapewing status <id> --wait
 - The video goes from your computer straight to Tapewing's storage, up to 4 GB.
 - The same command run twice makes one publication. `--again` posts it once more on purpose.
 - `--dry-run` checks a command and posts nothing.
-- Posts wait for approval in Tapewing unless you let this computer publish on its own.
-- TikTok gets the video as a draft, which you post from the TikTok app. Add `--tiktok-privacy public` to post it to the profile.
-- `tapewing login` opens Tapewing in the browser, where you compare a code and choose what the computer may do. It gets a key of its own, kept in the macOS keychain, or elsewhere in `~/.config/tapewing/credentials.json`, readable only by you. `tapewing logout` revokes it.
-- On a server, set `TAPEWING_KEY` to a key from https://tapewing.com/app/api-keys instead. It goes before the saved one.
+- Posts go out by themselves. Add `--for-approval` to have an owner or admin approve one in Tapewing first.
+- Nothing is assumed about who sees a video: `--youtube-privacy` and `--tiktok-privacy` are required for those platforms. `--tiktok-privacy draft` leaves it in the TikTok app, and you post it from there.
+- `tapewing login` opens Tapewing in the browser: check the code and click Allow. The computer gets a key of its own, kept in the macOS keychain, or elsewhere in `~/.config/tapewing/credentials.json`, readable only by you. `tapewing logout` revokes it.
+- On a server, set `TAPEWING_KEY` to a key from https://tapewing.com/app/api-keys instead. Such a key can be made so that its posts always wait for approval. It goes before the saved one.
 - The menu appears only for a person at a terminal. Agents and scripts get the help text.
 - Uploaded files are remembered by a hash in `~/.local/state/tapewing`.
 
@@ -41,7 +41,7 @@ claude plugin install tapewing@tapewing
 
 **Any other agent that can run commands:** give it [skills/publish-video/SKILL.md](skills/publish-video/SKILL.md).
 
-Sign in yourself first, with `tapewing login`. The agent uses the access you gave this computer; it can't approve posts or connect accounts.
+Sign in yourself first, with `tapewing login`. The agent uses the access you gave this computer, so it can publish. Tell it to use `--for-approval` when you want to look first, or give it a `TAPEWING_KEY` whose posts always wait. It can't approve posts or connect accounts.
 
 ## Development
 

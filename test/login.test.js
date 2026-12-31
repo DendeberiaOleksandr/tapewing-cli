@@ -166,18 +166,20 @@ test("the menu publishes only after showing the post and hearing yes", async () 
   assert.deepEqual(rest, { mediaId: "m1", accountIds: ["a-tt", "a-yt"], caption: "Hello", captions: { tiktok: "--not a flag" }, youtube: { privacy: "unlisted", madeForKids: false, syntheticMedia: true } });
 });
 
-test("the menu asks how TikTok gets the video when nobody approves it", async () => {
+test("the menu asks who sees the video on TikTok when nobody approves it", async () => {
   state.canPublish = true;
   await run(["login"]);
   await writeFile(join(dir, "clip.mp4"), "video");
-  const steps = (...tiktok) => scripted(["What would you like", "Publish a video"], ["Video", join(dir, "clip.mp4").replaceAll("\\", process.platform === "win32" ? "\\" : "\\\\")],
-    ["Where to", ["TikTok @lab.tok"]], ["Caption", "Hello"], ...tiktok, ["When", "Now"], ["Publish it", true], ["What would you like", "Quit"]);
-  const draft = steps(["How should TikTok", "As a draft"]);
+  const steps = (ready, ...tiktok) => scripted(["What would you like", "Publish a video"], ["Video", join(dir, "clip.mp4").replaceAll("\\", process.platform === "win32" ? "\\" : "\\\\")],
+    ["Where to", ["TikTok @lab.tok"]], ["Caption", "Hello"], ...tiktok, ["When", "Now"], ["Ready", ready], ["What would you like", "Quit"]);
+  const draft = steps("Publish it", ["Who can see it", "Nobody yet, send a draft"]);
   assert.match((await run([], { prompt: draft })).text, /sent to drafts/);
-  const profile = steps(["How should TikTok", "Straight to the profile"], ["Who can see it", "Everyone"], ["What may viewers", ["Comment"]], ["Does it promote", []]);
+  const profile = steps("Send it for approval first", ["Who can see it", "Everyone"], ["What may viewers", ["Comment"]], ["Does it promote", []]);
   await run([], { prompt: profile });
+  await run([], { prompt: steps("Don’t post it", ["Who can see it", "Nobody yet, send a draft"]) });
   assert.equal(draft.left.length + profile.left.length, 0);
-  assert.deepEqual(state.made.map((m) => m.tiktok), [undefined, { privacy: "public", allowComment: true, allowDuet: false, allowStitch: false }]);
+  assert.deepEqual(state.made.map((m) => m.waitForApproval), [undefined, true]);
+  assert.deepEqual(state.made.map((m) => m.tiktok), [{ privacy: "draft" }, { privacy: "public", allowComment: true, allowDuet: false, allowStitch: false }]);
 });
 
 test("the menu adds the skill to Claude Code and asks before replacing a changed one", async () => {

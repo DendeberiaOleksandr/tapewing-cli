@@ -9,7 +9,7 @@ The `tapewing` command does it all. Run `tapewing --help` for every option. It n
 
 ## Before you publish
 
-Posts are public and hard to take back. Publish only what the user, or the instructions of the job you run, asked for: this video, these accounts, this text, this time.
+Posts are public, hard to take back, and by default nobody checks them after you. Publish only what the user, or the instructions of the job you run, asked for: this video, these accounts, this text, this time. If you wrote the text or settled anything else yourself, show it to the user and wait for their yes, or add `--for-approval`: then nothing goes out until an owner or admin approves it in Tapewing. Use that flag too whenever the user wants to look first.
 
 1. `tapewing accounts` shows where you can post.
 2. Settle the text, the accounts and the time. Without `--at` the post goes out as soon as possible. Give the time zone with `--tz`; ask if you don't know it.
@@ -17,8 +17,8 @@ Posts are public and hard to take back. Publish only what the user, or the instr
    - `--youtube-privacy public|unlisted|private`
    - `--made-for-kids yes|no`
    - `--synthetic yes|no`: does it show realistic altered or AI-made content?
-4. For TikTok there are two ways. Without options the video goes to the creator's TikTok drafts, without the text: the user finishes it in the TikTok app. With `--tiktok-privacy public|friends|followers|private` it is posted to the profile. TikTok wants a person to choose who can see each post, so ask, or use what their instructions state. Never pick it yourself. Ask too what viewers may do (`--tiktok-allow comment,duet,stitch`, all off otherwise) and whether it promotes something (`--tiktok-disclose your-brand,branded-content`).
-5. Add `--dry-run` to check the command. It uploads and posts nothing.
+4. For TikTok, `--tiktok-privacy` is required. `public|friends|followers|private` posts to the profile. `draft` sends the video to the creator's TikTok drafts, without the text: the user finishes it in the TikTok app. TikTok wants a person to choose who can see each post, so ask, or use what their instructions state ("post it publicly" is an answer). Never pick it yourself. For a post on the profile, ask too what viewers may do (`--tiktok-allow comment,duet,stitch`, all off otherwise) and whether it promotes something (`--tiktok-disclose your-brand,branded-content`).
+5. Add `--dry-run` to check the command. It uploads and posts nothing, and says whether the post waits for approval (`waitsForApproval`).
 
 ## Publish
 
@@ -42,8 +42,8 @@ Running the same command again is safe: it finds the publication made before. Do
 
 `tapewing status <id> --wait --json` waits until it is over or a person has to act. Tell the user what happened on each platform, with the links.
 
-- `AWAITING_APPROVAL`: an owner or admin approves it in Tapewing. Give the user `dashboardUrl`. Don't try to get around it.
-- `SCHEDULED`: approved, goes out at its time. Don't wait for a post that is hours away.
+- `AWAITING_APPROVAL`: you sent it for approval, or this key always waits. An owner or admin approves it in Tapewing. Give the user `dashboardUrl`. Don't try to get around it.
+- `SCHEDULED`: goes out at its time. Don't wait for a post that is hours away.
 - `PUBLISHED`: live; `url` has the link. With `toDrafts: true` it isn't live yet: the video is in the creator's TikTok drafts. Tell the user to open the notification in the TikTok app, paste the text and post it.
 - `FAILED`: `error` says why. TikTok takes up to 5 unfinished drafts in 24 hours. Fix that before you make a new publication.
 - `UNKNOWN`: the platform hasn't confirmed it and it may be live. Ask the user to look at the account. Don't post it again.
